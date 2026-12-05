@@ -64,7 +64,8 @@ jobs:
           #  - the individual images plus flash_args, for updates that keep the
           #    settings. flash_args uses paths relative to its own directory.
           mkdir dist
-          idf.py merge-bin -o "dist/esp_ot_br-esp32c6-$FLASH-full.bin"
+          # idf.py runs esptool inside build/, so the output path must be absolute.
+          idf.py merge-bin -o "$PWD/dist/esp_ot_br-esp32c6-$FLASH-full.bin"
           cp build/bootloader/bootloader.bin build/partition_table/partition-table.bin \
              build/esp_ot_br.bin build/web_storage.bin dist/
           sed -E 's#[^ ]*/##' build/flash_args > dist/flash_args
