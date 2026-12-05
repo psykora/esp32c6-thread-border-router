@@ -16,6 +16,8 @@ concurrency: jira_issues
 jobs:
   sync_prs_to_jira:
     name: Sync PRs to Jira
+    # Espressif-internal: must not run on forks.
+    if: github.repository == 'espressif/esp-thread-br'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -1,0 +1,133 @@
+name: ESP32-C6 firmware
+
+# Builds the single-chip ESP32-C6 variant of examples/basic_thread_border_router
+# (see README_esp32c6.md there) for boards with 16 MB and 4 MB of flash.
+#
+#   push to main, pull request  -> firmware attached to the workflow run
+#   tag v*                      -> GitHub release with the firmware
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ESP32-C6, ${{ matrix.flash }} flash
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        flash: [16mb, 4mb]
+    container:
+      image: espressif/idf:v6.1.1
+    env:
+      FLASH: ${{ matrix.flash }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cd examples/basic_thread_border_router
+
+          defaults="sdkconfig.defaults;sdkconfig.defaults.esp32c6"
+          if [ "$FLASH" = 4mb ]; then
+              defaults="$defaults;sdkconfig.defaults.4mb"
+          fi
+          idf.py -D "SDKCONFIG_DEFAULTS=$defaults" set-target esp32c6
+
+          # Guard rails: never ship credentials, and match the selected flash size.
+          expect() { grep -qx "$1" sdkconfig || { echo "sdkconfig: expected $1" >&2; exit 1; }; }
+          expect 'CONFIG_EXAMPLE_WIFI_SSID=""'
+          expect 'CONFIG_EXAMPLE_WIFI_PASSWORD=""'
+          expect "CONFIG_ESPTOOLPY_FLASHSIZE_${FLASH^^}=y"
+
+          idf.py build
+
+          # Two ways to flash ship with every build:
+          #  - the complete image for offset 0x0, for new boards. It covers the
+          #    whole firmware area and thereby erases stored settings.
+          #  - the individual images plus flash_args, for updates that keep the
+          #    settings. flash_args uses paths relative to its own directory.
+          mkdir dist
+          idf.py merge-bin -o "dist/esp_ot_br-esp32c6-$FLASH-full.bin"
+          cp build/bootloader/bootloader.bin build/partition_table/partition-table.bin \
+             build/esp_ot_br.bin build/web_storage.bin dist/
+          sed -E 's#[^ ]*/##' build/flash_args > dist/flash_args
+          cp sdkconfig dependencies.lock dist/
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp_ot_br-esp32c6-${{ matrix.flash }}
+          path: examples/basic_thread_border_router/dist/
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          README: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.ref_name }}/examples/basic_thread_border_router/README_esp32c6.md
+        run: |
+          cd dist
+          for variant in */; do
+              cp "$variant"*-full.bin .
+              (cd "$variant" && zip -q -r "../${variant%/}.zip" .)
+          done
+          cat > notes.md <<EOF
+          Single-chip ESP32-C6 Thread border router firmware (native 802.15.4 radio + Wi-Fi, no RCP).
+
+          | File | For boards with |
+          | --- | --- |
+          | esp_ot_br-esp32c6-16mb-full.bin | 16 MB flash |
+          | esp_ot_br-esp32c6-4mb-full.bin | 4 MB flash (also runs on larger chips) |
+
+          New board: flash the complete image at offset 0x0. This erases stored settings.
+
+              esptool.py --chip esp32c6 -p PORT write_flash 0x0 esp_ot_br-esp32c6-<variant>-full.bin
+
+          Updating a board while keeping its settings: unpack the zip and flash the individual images.
+
+              esptool.py --chip esp32c6 -p PORT write_flash @flash_args
+
+          PORT is the USB Serial/JTAG port. Then open a console (115200 baud) and, on a new board, run once:
+
+              ot wifi connect -s <ssid> -p <psk>
+
+          From the next power cycle on, the device connects by itself and forms a Thread network.
+          No Wi-Fi credentials are compiled in.
+
+          Each .zip also holds the sdkconfig and the resolved component versions.
+          Documentation: $README
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" *.bin *.zip --clobber
+          else
+              gh release create "$TAG" *.bin *.zip --title "ESP32-C6 firmware $TAG" --notes-file notes.md
+          fi

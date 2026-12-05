@@ -14,6 +14,8 @@ concurrency: jira_issues
 jobs:
   sync_issue_comments_to_jira:
     name: Sync Issue Comments to Jira
+    # Espressif-internal: must not run on forks.
+    if: github.repository == 'espressif/esp-thread-br'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v3
