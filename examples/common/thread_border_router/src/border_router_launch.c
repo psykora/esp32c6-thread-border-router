@@ -112,6 +112,16 @@ static void ot_br_init(void *ctx)
         has_nvs_wifi_config = true;
     }
 
+#if !CONFIG_OPENTHREAD_BR_SOFTAP_SETUP
+    if (!has_nvs_wifi_config && strlen(CONFIG_EXAMPLE_WIFI_SSID) == 0) {
+        // No Wi-Fi credentials anywhere: stay in manual mode and wait for
+        // 'ot wifi connect -s <ssid> -p <psk>' instead of rebooting in a loop.
+        ESP_LOGW(TAG, "No Wi-Fi credentials stored, configure Wi-Fi with: ot wifi connect -s <ssid> -p <psk>");
+        vTaskDelete(NULL);
+        return;
+    }
+#endif
+
     if (has_nvs_wifi_config && esp_ot_wifi_connect(wifi_ssid, wifi_password) == ESP_OK) {
         ESP_LOGI(TAG, "Connected to Wi-Fi: %s", wifi_ssid);
     } else {
@@ -133,7 +143,8 @@ static void ot_br_init(void *ctx)
 #endif
 
         // Connect to Wi-Fi and save to NVS
-        if (!wifi_config_save_and_connect(wifi_ssid, wifi_password)) {
+        // Without build-time credentials there is nothing to fall back to, just retry.
+        if (strlen(wifi_ssid) == 0 || !wifi_config_save_and_connect(wifi_ssid, wifi_password)) {
             // In auto-start mode, Wi-Fi must be configured and connected before initializing the OpenThread stack
             ESP_LOGE(TAG, "Failed to connect to Wi-Fi: %s", wifi_ssid);
             ESP_LOGE(TAG, "Rebooting ... to try again");
