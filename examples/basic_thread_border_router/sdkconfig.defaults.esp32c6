@@ -1,0 +1,54 @@
+# ESP32-C6: single-chip Thread border router.
+#
+# Wi-Fi and 802.15.4 share one radio inside the C6, so there is no external
+# RCP: OpenThread drives the native radio and software coexistence arbitrates
+# between Wi-Fi and Thread. The Wi-Fi station is the backbone link.
+
+#
+# ESP Thread Border Router Example
+#
+CONFIG_ESP_BR_BOARD_STANDALONE=y
+
+# Stand-alone device: on boot, connect to the Wi-Fi stored in NVS (entered once
+# with 'ot wifi connect -s <ssid> -p <psk>') and start the Thread network.
+CONFIG_OPENTHREAD_BR_AUTO_START=y
+
+#
+# Example Connection Configuration
+#
+# No Wi-Fi credentials are compiled in. A device without stored credentials
+# waits at the console instead of rebooting.
+CONFIG_EXAMPLE_CONNECT_WIFI=y
+CONFIG_EXAMPLE_WIFI_SSID=""
+CONFIG_EXAMPLE_WIFI_PASSWORD=""
+# CONFIG_EXAMPLE_CONNECT_ETHERNET is not set
+
+#
+# ESP System Settings
+#
+# Console and OpenThread CLI on the USB Serial/JTAG port. To use the UART port
+# (USB-to-UART bridge) instead: CONFIG_ESP_CONSOLE_UART_DEFAULT=y and
+# CONFIG_OPENTHREAD_CONSOLE_TYPE_UART=y.
+CONFIG_OPENTHREAD_CONSOLE_TYPE_USB_SERIAL_JTAG=y
+
+#
+# OpenThread
+#
+CONFIG_OPENTHREAD_RADIO_NATIVE=y
+CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+
+# No RCP: nothing to update, store or bundle.
+CONFIG_AUTO_UPDATE_RCP=n
+CONFIG_OPENTHREAD_CLI_OTA=n
+CONFIG_CREATE_OTA_IMAGE_WITH_RCP_FW=n
+
+#
+# Serial flasher config / Partition Table
+#
+# Default: 16 MB flash. Boards with 4 MB add sdkconfig.defaults.4mb on top of this
+# file (FLASH=4MB ./idf.sh set-target esp32c6), which only changes the flash size.
+# Both use the upstream 4 MB partition layout (3 MB app, web UI storage), which is
+# plenty for a border router; the rest of a 16 MB flash stays unused.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_4mb.csv"
+CONFIG_PARTITION_TABLE_FILENAME="partitions_4mb.csv"
