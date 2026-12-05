@@ -14,8 +14,8 @@ Intended use: a border router for Home Assistant and Matter-over-Thread devices.
 | --- | --- |
 | ESP-IDF | v6.1.1 |
 | Hardware tested | ESP32-C6 (QFN40) with 16 MB flash, console over USB Serial/JTAG |
-| Verified on hardware | Boot, Wi-Fi provisioning over serial, automatic start as Thread leader, web UI and REST API, the REST calls Home Assistant makes during setup |
-| Not tested | UART console, boards with 4 MB flash, flashing the complete image on a device, joining an existing Thread network |
+| Verified on hardware | Boot, Wi-Fi provisioning over serial, automatic start as Thread leader, web UI and REST API, the REST calls Home Assistant makes during setup, Home Assistant listing the border router across a router (OpenWrt) |
+| Not tested | UART console, boards with 4 MB flash, flashing the complete image on a device, joining an existing Thread network, Home Assistant on one network with the device, commissioning a Thread device from Home Assistant |
 
 Wi-Fi and Thread share one antenna and are arbitrated in software, which costs
 throughput compared with a two-chip design. See the notes of the ESP-IDF
@@ -111,9 +111,12 @@ Home Assistant has to be able to reach the device on TCP port 80.
 4. Commission Matter devices with the Home Assistant app.
 
 A network that shows *"No border routers were found. Check your border router
-is configured correctly or reset it to factory settings."* means step 1 is
-missing: Home Assistant learned of the Thread network through mDNS, but has no
-border router integration for it. Nothing has to be configured on the device.
+is configured correctly or reset it to factory settings."* means that Home
+Assistant reaches the device, it shows the network name, but has not received
+the device's mDNS announcement. On one network the cause is on Home
+Assistant's side; across a router an mDNS reflector is needed. See
+[Home Assistant and the network](HOME_ASSISTANT_NETWORK.md). Do not use
+**Reset border router** for this: it creates a new Thread network.
 
 Also see the upstream [Home Assistant codelab](../../docs/en/codelab/home_assistant.rst).
 
@@ -226,24 +229,24 @@ three paths have to work:
 
 - **Home Assistant → device, TCP port 80.** Home Assistant always connects to
   the border router. The device never has to connect to Home Assistant.
-- **mDNS from the device to Home Assistant.** Home Assistant discovers the
-  Thread network from the device's announcements. mDNS is link-local: either
-  both are on the same L2 network, or the router reflects mDNS between them.
+- **The device's mDNS → Home Assistant.** The Thread panel lists the border
+  router only once its announcement has reached Home Assistant. mDNS is
+  multicast and stays on its own network.
 - **IPv6 from Home Assistant to the Thread devices.** Matter-over-Thread devices
   are reached over IPv6 through the border router. There is no IPv4 path to
-  them. This needs no configuration when Home Assistant and the border router
-  share an L2 network: the device announces itself as an IPv6 router, with the
-  routes to the Thread devices.
+  them.
 
-In a different subnet, for example an IoT VLAN, the router has to route that
-IPv6 traffic to the border router. Give the border router's network IPv6 like
-the other networks (a prefix and a default route through router
-advertisements). On a network without IPv6 the device falls back to
-self-generated ULA prefixes, which nothing outside that network can reach.
+On one network nothing has to be configured (not tested with this firmware).
+Across a router, for example between an IoT VLAN and a LAN VLAN, each path
+needs something enabled: ICMPv6 accepted by the router on the device's
+network, routes to the Thread prefixes, the router announcing itself as IPv6
+gateway on Home Assistant's network, an mDNS reflector, and UDP 5353 allowed
+to Home Assistant. [Home Assistant and the network](HOME_ASSISTANT_NETWORK.md)
+lists each with its symptom and a check, with OpenWrt and NixOS examples.
 
-A firewall that blocks the border router's network from reaching Home Assistant
-is not a problem for the border router itself: Home Assistant initiates every
-connection to it, and the replies belong to those connections.
+The device's Wi-Fi network needs IPv6 from the router. Without it the device
+falls back to self-generated prefixes, which nothing outside that network can
+reach.
 
 **Put the device on a network you trust** (see [Security notes](#security-notes)).
 
@@ -303,10 +306,20 @@ warns about networks using that key.
   For updates use the individual images, see step 2 of the quick start.
 - **Home Assistant cannot connect**: the URL has to be `http://<device-ip>`
   and port 80 has to be reachable from Home Assistant.
-- **Home Assistant shows "No border routers were found"**: add the OpenThread
-  Border Router integration, see step 4 of the quick start.
+- **Home Assistant shows "No border routers were found" under the network
+  name**: it reaches the device but has not received the device's mDNS
+  announcement. On one network, allow incoming UDP 5353 on Home Assistant's
+  host and run containers on the host's network. Across a router an mDNS
+  reflector is required, see
+  [Home Assistant and the network](HOME_ASSISTANT_NETWORK.md).
+- **IPv6 to the device fails with "No route to host" while IPv4 works**: the
+  router cannot resolve the device over IPv6. Let it accept ICMPv6 on the
+  device's network.
+- **The device has an IPv6 address but no DHCPv6 lease**: expected. It
+  configures the address from the router's advertisement.
 - **Thread devices commission but stay unavailable in Home Assistant**: check
-  the IPv6 path from Home Assistant to the Thread devices.
+  the IPv6 path from Home Assistant to the Thread devices; the linked document
+  has a check for it.
 
 ## Continuous integration and releases
 
@@ -337,9 +350,9 @@ Three small code changes make the example work on a single chip:
 3. `examples/common/thread_border_router/src/border_router_launch.c`: without
    any Wi-Fi credentials, wait at the console instead of rebooting in a loop.
 
-The rest is `sdkconfig.defaults.esp32c6`, `idf.sh`, this file, the workflow,
-and an `if:` on Espressif's internal workflows so they are skipped on copies
-of the repository.
+The rest is `sdkconfig.defaults.esp32c6`, `idf.sh`, this file,
+`HOME_ASSISTANT_NETWORK.md`, the workflow, and an `if:` on Espressif's internal
+workflows so they are skipped on copies of the repository.
 
 To pick up upstream changes:
 
