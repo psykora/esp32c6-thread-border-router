@@ -6,6 +6,11 @@ ESP-THREAD-BR is the official Espressif Thread Border Router SDK. It supports al
 <a href="https://docs.espressif.com/projects/esp-thread-br/en/latest/"><img src="https://img.shields.io/badge/ESP_Thread_BR-Documentation-0066CC?logo=espressif" alt="ESP Thread BR Documentation" width="200" height="28"></a>
 <a href="https://developer.espressif.com/tags/thread/"><img src="https://img.shields.io/badge/Espressif_Thread-Blog_Series-0066CC?logo=espressif" alt="Espressif Thread Blogs" width="200" height="28"></a>
 
+> [!NOTE]
+> This repository additionally builds the [Basic Thread Border Router example](examples/basic_thread_border_router)
+> as a **single-chip ESP32-C6 firmware** (native 802.15.4 radio + Wi-Fi, no RCP), with prebuilt images for boards
+> with 4 MB and 16 MB of flash. See [README_esp32c6.md](examples/basic_thread_border_router/README_esp32c6.md).
+
 # Software Components
 
 ![esp_br_solution](docs/images/esp-thread-border-router-solution.png)
