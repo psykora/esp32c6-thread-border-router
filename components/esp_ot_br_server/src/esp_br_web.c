@@ -20,6 +20,7 @@
 
 #include "cJSON.h"
 #include "esp_br_web.h"
+#include "esp_br_web_access.h"
 #include "esp_br_web_api.h"
 #include "esp_br_web_base.h"
 #if CONFIG_OPENTHREAD_BR_SOFTAP_SETUP
@@ -1374,6 +1375,7 @@ static httpd_handle_t *start_esp_br_http_server(const char *base_path)
     config.stack_size = 8 * 1024;
     config.max_open_sockets = 7;
     config.lru_purge_enable = true;
+    config.open_fn = esp_br_web_access_open_fn;
     s_server.port = config.server_port;
 
     esp_br_web_api_init();
@@ -1512,6 +1514,7 @@ static void handler_got_ip6_event(void *arg, esp_event_base_t event_base, int32_
 
 void esp_br_web_start(char *base_path)
 {
+    esp_br_web_access_init();
     ESP_ERROR_CHECK(mdns_register_hostname_changed_callback(mdns_hostname_changed_callback, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &handler_got_ip_event, base_path));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP, &handler_got_ip_event, base_path));

@@ -12,7 +12,7 @@ and NixOS lines are examples; the requirements are the same everywhere.
 
 | Path | Used for | Requires |
 | --- | --- | --- |
-| Home Assistant → device, TCP 80 | the REST API: adding the integration, reading the Thread credentials | a route and port 80 open. Home Assistant always connects first, so replies through a stateful firewall are fine |
+| Home Assistant → device, TCP 80 | the REST API: adding the integration, reading the Thread credentials | a route and port 80 open, and Home Assistant's IPv4 address on the access list of the device when one is set. Home Assistant always connects first, so replies through a stateful firewall are fine |
 | Device's mDNS → Home Assistant | the list of border routers in the Thread panel | multicast, which stays on its own network |
 | Home Assistant → Thread devices, IPv6 | commissioning and using Matter-over-Thread devices | routes to the Thread prefixes through the border router. There is no IPv4 path to the devices |
 
@@ -96,6 +96,11 @@ avahi-browse -rt _meshcop._udp                    # the device's mDNS announceme
 
 `<wifi-ipv6>` is the device's address from the router's prefix, `<thread-ipv6>`
 any of its addresses under `ot` in `ot ip print` without `0:ff:fe00` in it.
+
+The two `curl` checks use the web server over IPv6. With an access list on the
+device (`web`, step 5 of the quick start in
+[the README](README_esp32c6.md)) the web server refuses IPv6, so run them
+before adding addresses to the list, or after `web clear`.
 
 ## Example: OpenWrt
 

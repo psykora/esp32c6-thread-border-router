@@ -14,7 +14,7 @@ Intended use: a border router for Home Assistant and Matter-over-Thread devices.
 | --- | --- |
 | ESP-IDF | v6.1.1 |
 | Hardware tested | ESP32-C6 (QFN40) with 16 MB flash, console over USB Serial/JTAG |
-| Verified on hardware | Boot, Wi-Fi provisioning over serial, automatic start as Thread leader, web UI and REST API, the REST calls Home Assistant makes during setup, Home Assistant listing the border router across a router (OpenWrt) |
+| Verified on hardware | Boot, Wi-Fi provisioning over serial, automatic start as Thread leader, web UI and REST API, the REST calls Home Assistant makes during setup, Home Assistant listing the border router across a router (OpenWrt), the access list of the web server |
 | Not tested | UART console, boards with 4 MB flash, flashing the complete image on a device, joining an existing Thread network, Home Assistant on one network with the device, commissioning a Thread device from Home Assistant |
 
 Wi-Fi and Thread share one antenna and are arbitrated in software, which costs
@@ -31,8 +31,11 @@ throughput compared with a two-chip design. See the notes of the ESP-IDF
   ID, and typically becomes its leader. The network is kept across reboots.
 - **Web UI and REST API** at `http://<ip>/`, also reachable as
   `http://esp-ot-br.local` through mDNS. Home Assistant uses the REST API.
+  Everyone who can reach port 80 can use it, unless an access list is set
+  (step 5 of the quick start).
 - **Console and OpenThread CLI** on the USB Serial/JTAG port at 115200 baud.
-  OpenThread commands take the `ot` prefix.
+  OpenThread commands take the `ot` prefix. The device's own commands, such as
+  `web` and `restart`, take none.
 
 ## Quick start
 
@@ -119,6 +122,41 @@ Assistant's side; across a router an mDNS reflector is needed. See
 **Reset border router** for this: it creates a new Thread network.
 
 Also see the upstream [Home Assistant codelab](../../docs/en/codelab/home_assistant.rst).
+
+### 5. Limit who can use the web interface
+
+The web UI and REST API have no login. Everyone who can reach the device on
+port 80 can read the Thread credentials and change or erase the Thread
+network (see [Security notes](#security-notes)). An access list closes the
+connection of every address that is not on it, before the device reads the
+request. Put the IPv4 addresses of Home Assistant's host and of the computer
+you administer from on it:
+
+```
+> web allow 192.168.1.10
+192.168.1.10
+> web allow 192.168.1.20
+192.168.1.10
+192.168.1.20
+> web
+192.168.1.10
+192.168.1.20
+```
+
+- It takes effect at once. Up to eight addresses fit. `web` is a command of
+  the console itself, like `restart`: it takes no `ot` prefix, and `help web`
+  shows its syntax.
+- IPv6 connections are refused while the list has addresses, the ones to the
+  device's Thread addresses included. The list holds IPv4 addresses only, so
+  Home Assistant has to be entered as `http://<device-ipv4>`.
+- The device logs a refused address once a minute:
+  `obtr_web: Refused 192.168.1.30: not on the access list`. It is the address
+  the device sees: a router that translates addresses on the way lets every
+  client behind it appear as one address.
+- `web remove <ipv4>` removes one address, `web clear` removes all of them.
+  The web server then answers everyone again.
+- The list is stored in NVS like the Wi-Fi credentials and survives updates
+  and reboots.
 
 ### Joining an existing Thread network
 
@@ -211,6 +249,7 @@ in `sdkconfig.defaults.esp32c6` (or in `menuconfig`).
 | Wi-Fi status | `ot wifi state` |
 | Stored Wi-Fi credentials | `ot wifi config` (prints the password) |
 | Thread credentials | `ot dataset active -x` (prints the network key) |
+| Who may use the web interface | `web` |
 | List of commands | `ot` |
 
 All OpenThread commands are described in the [OpenThread CLI reference](https://openthread.io/reference/cli/commands).
@@ -252,8 +291,8 @@ reach.
 
 ## Security notes
 
-Checked against a running device on 2026-12-05, plus reading the upstream code
-involved. Not an exhaustive audit.
+Checked against a running device on 2026-12-05 and 2026-12-06, plus reading the
+upstream code involved. Not an exhaustive audit.
 
 **No credentials in the firmware.** The Wi-Fi SSID and password are empty in
 the build (the workflow fails otherwise) and are entered over serial. The
@@ -269,10 +308,19 @@ start.
 | Thread management (CoAP), UDP 61631 | Answers "pings" only. Management requests from the LAN are rejected by OpenThread. |
 | Border Agent, UDP 49191 | Not reachable over IPv4 from the Wi-Fi side |
 
-Home Assistant depends on the first row. Keep the device on a network whose
-members you trust, for example an IoT network that cannot reach your other
-networks. `CONFIG_OPENTHREAD_BR_START_WEB=n` turns the web server off, at the
-cost of the web UI and the Home Assistant integration.
+Home Assistant depends on the first row. Two things limit it:
+
+- **An access list** (step 5 of the quick start) makes the web server answer
+  only the listed IPv4 addresses and close every other connection before
+  reading the request, IPv6 connections included. It covers the web UI, the
+  REST API and the device's Thread side alike. Without a list the web server
+  answers everyone, as upstream's does.
+- **The network:** keep the device on one whose members you trust, for
+  example an IoT network that cannot reach your other networks.
+
+`CONFIG_OPENTHREAD_BR_START_WEB=n` turns the web server off, at the cost of
+the web UI and the Home Assistant integration. The access list does not
+affect the other rows of the table.
 
 **Physical access is full access.** The console has no authentication, the
 flash is not encrypted, and download mode and JTAG are enabled: development
@@ -305,7 +353,14 @@ warns about networks using that key.
 - **Wi-Fi credentials are gone after flashing**: the complete image was used.
   For updates use the individual images, see step 2 of the quick start.
 - **Home Assistant cannot connect**: the URL has to be `http://<device-ip>`
-  and port 80 has to be reachable from Home Assistant.
+  and port 80 has to be reachable from Home Assistant. With an access list,
+  Home Assistant's IPv4 address has to be on it.
+- **The web interface does not open, or Home Assistant cannot connect, and
+  the console shows `httpd: error accepting new connection`**: the device
+  refuses the connection because the address is not on the access list. The
+  line `obtr_web: Refused <address>: not on the access list` names the
+  address, once a minute. Add it with `web allow <ipv4>`, or remove the list
+  with `web clear`. The address shown is the one the device sees.
 - **Home Assistant shows "No border routers were found" under the network
   name**: it reaches the device but has not received the device's mDNS
   announcement. On one network, allow incoming UDP 5353 on Home Assistant's
@@ -339,7 +394,8 @@ three in sync.
 
 ## Differences from upstream
 
-Three small code changes make the example work on a single chip:
+Four code changes. Three make the example work on a single chip, one adds an
+access list to the web server:
 
 1. `main/esp_ot_config.h`: radio configuration for
    `CONFIG_OPENTHREAD_RADIO_NATIVE`. Upstream only had the UART and SPI RCP.
@@ -349,6 +405,11 @@ Three small code changes make the example work on a single chip:
    and the device boot-loops.
 3. `examples/common/thread_border_router/src/border_router_launch.c`: without
    any Wi-Fi credentials, wait at the console instead of rebooting in a loop.
+4. `components/esp_ot_br_server/src/esp_br_web_access.c` with its header in
+   `private_include/`: the access list of the web server and the `web`
+   console command. Three lines in `esp_br_web.c` load it and hand it the
+   new connections, and the component requires `console` for the command.
+   Upstream's web server answers everyone.
 
 The rest is `sdkconfig.defaults.esp32c6`, `idf.sh`, this file,
 `HOME_ASSISTANT_NETWORK.md`, the workflow, and an `if:` on Espressif's internal
